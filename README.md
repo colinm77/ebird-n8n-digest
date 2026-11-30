@@ -83,7 +83,7 @@ flowchart LR
 
 ### 3. Search_Sightings
 
-Reads the `Sightings` tab and filters it in JavaScript: case-insensitive partial matches on species and county, within the 7 days up to the digest date. It returns either up to 10 detailed sightings (species given) or one line per species (no species), so the model only ever sees a few rows.
+Reads the `Sightings` tab and filters it in JavaScript: case-insensitive partial matches on species and county, within the 7 days up to the digest date. It returns either up to 10 full sightings (species given) or up to 40 one-line species summaries (no species), so the model never sees the whole sheet.
 
 ### 4. Digest Error Alert
 
