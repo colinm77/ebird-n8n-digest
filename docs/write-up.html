@@ -236,7 +236,7 @@ ol.next > li::marker { font-family: var(--mono); color: var(--accent); }
       </table>
     </div>
     <p><strong>Also built:</strong> delta tracking ([New] / [Recurring] events, plus a high-water mark so each email is processed only once), a scheduled trigger that runs hourly through the morning, a multi-model strategy (a small model for the calendar agent, a larger one for the eBird agent and synthesizer), and persistent memory with retrieval, which became the sightings store and chat agent.</p>
-    <p><strong>Retries and isolation:</strong> a failed run doesn't move the high-water mark, so the next hourly run picks up the same emails automatically. The remaining gap is isolation: today a calendar error stops the whole run, so next I'd let each source fail on its own and still post the rest.</p>
+    <p><strong>Recovering from failures:</strong> after each successful run, the workflow records the arrival time of the newest email it processed, and the next run only looks at emails that arrived after that. If a run fails, nothing is recorded, so the next hourly run sees the same emails as new and processes them. No alert is lost. One weakness remains: if the calendar step fails, the whole run stops and the eBird alerts aren't posted either. My next improvement is to let each source fail on its own, so the digest still posts whatever succeeded.</p>
   </section>
 
   <section id="decisions">
