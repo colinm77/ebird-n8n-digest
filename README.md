@@ -5,7 +5,7 @@ A multi-agent n8n system that turns eBird Rare Bird Alert emails and Google Cale
 > _"@eBird Buddy tell me about the Magnolia Warbler in Santa Cruz"_
 > → count, time, exact location, observer, confirmed status, photos, full comments, and a link to the eBird checklist.
 
-**Full write-up:** [docs/write-up.html](docs/write-up.html) covers the problem, design decisions, challenges and results.
+**Full write-up:** [read the write-up](https://colinm77.github.io/ebird-n8n-digest/docs/write-up.html), which covers the problem, design decisions, challenges and results.
 
 ![Daily Digest workflow in n8n](docs/images/daily-digest.png)
 
