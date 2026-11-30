@@ -1,0 +1,1095 @@
+{
+  "name": "Daily Digest 2 with ebird memory",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 10
+            },
+            {
+              "triggerAtHour": 11
+            },
+            {
+              "triggerAtHour": 12
+            },
+            {
+              "triggerAtHour": 13
+            }
+          ]
+        }
+      },
+      "id": "5d9b66ed-66ce-4abc-bba1-382e939fd690",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -2672,
+        -1088
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Orchestrator: Central config for the whole workflow.\n// Downstream nodes read these settings via $('Orchestrator').first().json.config\n// (e.g. Calendar Enabled?, Guardrails, Send Digest to Slack).\n\nreturn [{\n  json: {\n    config: {\n      // Source enables\n      gmailEnabled: true,\n      calendarEnabled: true,\n      slackEnabled: false,\n\n      // Source settings\n      gmailLimit: 10,\n      slackQuery: 'in:#project-updates after:2d',\n      calendarEmail: 'YOUR_CALENDAR_EMAIL',\n      outputChannelId: 'YOUR_DIGEST_CHANNEL_ID',   // Slack channel ID of #daily-digest (not the name)\n\n      // Temporal context\n      dateLabel: $now.toFormat('EEEE, MMMM d, yyyy'),\n      runTimestamp: $now.toISO(),\n\n      // User profile — injected into all agent prompts\n      userProfile: {\n        name: 'Colin Mcgregor',\n        role: 'Program Manager',\n        team: 'Your Team',\n        vipContacts: ['VIP contacts here'],\n        focusAreas: ['roadmap', 'prioritization', 'stakeholder alignment', 'sprint planning']\n      }\n    }\n  }\n}];"
+      },
+      "id": "732d364b-ff56-4acc-984c-92e53bd6aa08",
+      "name": "Orchestrator",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2496,
+        -1088
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Guardrails: Validate config before agents run.\n// Serious problems stop the execution with an error, which triggers the\n// Error workflow (email alert). Minor problems become warnings that are\n// added to the bottom of the Slack digest.\n\nconst config = $('Orchestrator').first().json.config;\n\nconst errors = [];\nconst warnings = [];\n\n// Serious: the digest can't be delivered, or there is nothing to process\nif (!config.outputChannelId) {\n  errors.push('Slack channel not configured: set outputChannelId in Orchestrator');\n} else if (!/^[CG][A-Z0-9]+$/.test(config.outputChannelId)) {\n  errors.push(`outputChannelId \"${config.outputChannelId}\" is not a Slack channel ID (it should start with C, e.g. C0123ABCD)`);\n}\nif (!config.gmailEnabled && !config.calendarEnabled) {\n  errors.push('All sources disabled: turn on gmailEnabled or calendarEnabled in Orchestrator');\n}\n\n// Minor: the digest still works\nif (config.calendarEnabled && !config.calendarEmail) {\n  warnings.push('Calendar is on but calendarEmail is empty in Orchestrator');\n}\nif (!config.userProfile?.name || config.userProfile.name === 'Your Name') {\n  warnings.push('User profile name not set in Orchestrator');\n}\n\nif (errors.length > 0) {\n  throw new Error('Guardrails: ' + errors.join(' | '));\n}\n\nreturn [{ json: { ...$input.first().json, guardrailWarnings: warnings } }];"
+      },
+      "id": "57a316a3-7e64-435b-bfeb-0007871ded2b",
+      "name": "Guardrails",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2336,
+        -1088
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "For n8n Ebird daily digest",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit#gid=0"
+        },
+        "options": {}
+      },
+      "id": "fa4d6d41-7a1d-4409-8119-bbe5b12b2eb2",
+      "name": "Read Digest History",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        -2464,
+        -848
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Format History: Collapses Sheets rows into a single summary string, and\n// finds the high-water mark (arrival time of the newest email already processed).\n// Always outputs exactly 1 item so State Management runs even when the sheet is empty.\n\nconst rows = $input.all();\n\nconst prevDigests = rows\n  .filter(r => r.json['Date'] && r.json['Digest'])\n  .slice(-7)\n  .map(r => `[${r.json['Date']}] ${r.json['Digest']}`)\n  .join('\\n\\n---\\n\\n');\n\n// Newest processed email time (ms). First run / empty column -> last 24 hours.\nconst saved = rows.map(r => Number(String(r.json['last_email_received_ms'] ?? '').replace(/^'/, '').trim()))\n  .filter(n => Number.isFinite(n) && n > 0);\nconst hwm = saved.length ? Math.max(...saved) : $now.minus({ hours: 24 }).toMillis();\n\nreturn [{\n  json: {\n    previousDigestSummary: prevDigests || 'No previous digests available — all items will be tagged [New].',\n    hwm\n  }\n}];"
+      },
+      "id": "66d1b47d-913d-4c2e-890c-6048756e309e",
+      "name": "Format History",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2272,
+        -832
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// State Management: Load and track state across workflow runs.\n// History context comes from Format History node (Google Sheets -> formatted summary).\n\nconst config = $('Guardrails').first().json.config;\nconst previousDigestSummary = $input.first().json.previousDigestSummary;\n\nreturn [{\n  json: {\n    config,\n    previousDigestSummary,\n    sessionId: `digest-${Date.now()}`\n  }\n}];"
+      },
+      "id": "c3c35749-9f57-4ad3-a487-c4ce30a1ca08",
+      "name": "State Management",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2096,
+        -976
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "value": "YOUR_CALENDAR_EMAIL",
+          "mode": "list",
+          "cachedResultName": "YOUR_CALENDAR_EMAIL"
+        },
+        "options": {}
+      },
+      "id": "fdeefd39-874f-4619-9f80-4d8d6062df53",
+      "name": "Fetch calendar events",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        -1232,
+        -768
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Summarize this calendar event. Summary: {{ $json.summary }}. Start: {{ $json.start.dateTime }}. End: {{ $json.end.dateTime }}. Description: {{ $json.description }}.",
+        "options": {
+          "systemMessage": "You are a calendar summarizer. Summarize the upcoming events you read from the input Google Calendar. Give event summary, start date and time, end time and duration. Include the day-of-the-week name such as \"Monday\". Order events chronologically so the reader knows what is happening today.\n\nFormat the output using Slack mrkdwn. Use single asterisks for bold (*heading*), underscores for italics (_text_), and <URL|label> for links. Do not use double asterisks, Markdown headings, or tables. Do not wrap the entire response in a code block."
+        }
+      },
+      "id": "424f4fb0-d1d5-44c8-b039-a6412e7d3f16",
+      "name": "Calendar Summarizer Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        -896,
+        -720
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-4o-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "id": "76d27025-528e-4d37-bd36-05666282eb1e",
+      "name": "OpenAI Chat Model1",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        -864,
+        -448
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "simple": false,
+        "filters": {
+          "labelIds": [
+            "YOUR_EBIRD_GMAIL_LABEL_ID"
+          ],
+          "receivedAfter": ""
+        },
+        "options": {}
+      },
+      "id": "03f3e78b-14af-4f89-ad41-e7a8df3cd9f6",
+      "name": "Fetch eBird alerts",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        -1712,
+        -1168
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "631d4895-6ff8-41f3-9c16-72d1f2a11d17",
+              "leftValue": "={{ (Number($json.internalDate) || new Date($json.date).getTime()) > $('Format History').first().json.hwm }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "511990b5-8343-490e-8f8a-cf8eae56bdc7",
+      "name": "Filter",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.3,
+      "position": [
+        -1440,
+        -1216
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract Species Summary: pull just the \"*** Species Summary:\" block\n// from each eBird email body, keeping the county subject and the time the\n// email arrived in the inbox (Pacific time) so the eBird agent can show both.\n\nreturn $input.all().map(item => {\n  const body = item.json.text || item.json.snippet || '';\n  const subject = item.json.Subject || item.json.subject || '';\n\n  // Gmail internalDate = arrival time in the inbox (ms); fall back to the Date header\n  const ms = Number(item.json.internalDate) || (item.json.date ? new Date(item.json.date).getTime() : 0);\n  const receivedAt = ms\n    ? DateTime.fromMillis(ms).setZone('America/Los_Angeles').toFormat('ccc, LLL d, h:mm a')\n    : 'unknown';\n\n  // Grab from \"Species Summary\" up to the first long dashed divider (or end).\n  let speciesSummary = '';\n  const startIdx = body.indexOf('Species Summary');\n  if (startIdx !== -1) {\n    const after = body.slice(startIdx);\n    const dividerMatch = after.search(/\\n-{5,}/);\n    speciesSummary = (dividerMatch !== -1 ? after.slice(0, dividerMatch) : after).trim();\n  } else {\n    speciesSummary = body.trim();\n  }\n\n  return {\n    json: {\n      Subject: subject,\n      receivedAt,\n      speciesSummary\n    }\n  };\n});"
+      },
+      "id": "c7a32aa6-d10a-4ff0-80de-dde3f44b36fd",
+      "name": "Extract Species Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1152,
+        -1232
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=County (from subject): {{ $json.Subject }}. Received in inbox: {{ $json.receivedAt }}. Species summary: {{ $json.speciesSummary }}.",
+        "options": {
+          "systemMessage": "You are an eBird Alerts summarizer. You receive email alerts from counties in Northern California. Provide a short summary of the rare birds sighted for each county. For each email, the county is in the subject and the species summary is provided in the input.\n\nFor each county, start with a heading line in this exact form:\n*<County> County* — _Received <received time>_\nCopy the received time exactly as given in the input (e.g. \"Received Fri, Sep 25, 12:49 AM\"). Do not change, convert, or omit it.\n\nIf no emails match, respond: \"No emails received in last 24 hours.\"\n\nFormat the output using Slack mrkdwn. Use single asterisks for bold (*heading*), underscores for italics (_text_), and <URL|label> for links. Do not use double asterisks, Markdown headings, or tables. Do not wrap the entire response in a code block."
+        }
+      },
+      "id": "e90f60d8-7f53-4872-a630-3e642751d989",
+      "name": "Ebird Alerts Summary",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        -912,
+        -1248
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-6-luna",
+          "mode": "list",
+          "cachedResultName": "gpt-6-luna",
+          "cachedResultUrl": ""
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "id": "46a46ae9-748b-4af8-9186-31fbe9865b40",
+      "name": "OpenAI Chat Model2",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        -880,
+        -1008
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "31e9b7ae-e3b1-4100-9cd2-f5b395bdc0c6",
+      "name": "Merge",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        -544,
+        -864
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Aggregate Agent Outputs: combine the calendar and eBird summaries into one\n// item for the Synthesizer. Either agent may not have run on this execution:\n//   - the calendar only runs at 10 AM\n//   - the eBird agent only runs when there are new emails\n// If neither ran, return nothing, so no digest is posted.\n\nconst calendarRan = $('Calendar Summarizer Agent').isExecuted;\nconst ebirdRan = $('Ebird Alerts Summary').isExecuted;\n\n// Nothing new and no calendar on this run: stop here\nif (!calendarRan && !ebirdRan) {\n  return [];\n}\n\n// Join one agent's outputs into a single block of text\nfunction collect(nodeName, emptyText) {\n  if (!$(nodeName).isExecuted) {\n    return emptyText;\n  }\n  const texts = [];\n  for (const item of $(nodeName).all()) {\n    const text = (item.json.output || '').trim();\n    if (text.length > 0) {\n      texts.push(text);\n    }\n  }\n  if (texts.length === 0) {\n    return emptyText;\n  }\n  return texts.join('\\n---\\n');\n}\n\n// Calendar text, or tell the Synthesizer to leave the calendar section out\nlet calendar_digest;\nif (calendarRan) {\n  calendar_digest = collect('Calendar Summarizer Agent', 'No calendar data available.');\n} else {\n  calendar_digest = 'CALENDAR DISABLED';\n}\n\nconst ebird_digest = collect('Ebird Alerts Summary', 'No new eBird alerts.');\n\nreturn [{ json: { ebird_digest, calendar_digest } }];"
+      },
+      "id": "a60f255b-4c3c-4129-ae28-4eba76a4fc16",
+      "name": "Aggregate Agent Outputs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -368,
+        -1024
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Synthesizing for: {{ $('Orchestrator').first().json.config.userProfile.name }}, {{ $('Orchestrator').first().json.config.userProfile.role }} at {{ $('Orchestrator').first().json.config.userProfile.team }}.\n\nFocus areas: {{ $('Orchestrator').first().json.config.userProfile.focusAreas.join(', ') }}.\n\nToday is {{ $now.toFormat('EEEE, MMMM d, yyyy') }}.\n\nPREVIOUS RUN CONTEXT (for [New] vs [Recurring] tagging):\n{{ $('State Management').first().json.previousDigestSummary }}\n\n---\n\nEBIRD_DIGEST:\n{{ $json.ebird_digest }}\n\nCALENDAR_DIGEST:\n{{ $json.calendar_digest }}",
+        "options": {
+          "systemMessage": "You are a daily Digest Synthesizer.\n\nYou receive digests from different sources (Email, Calendar) plus context from the previous run.\nProduce ONE unified daily digest with two sections: \"Upcoming Events\" and \"Ebird Alerts\".\n\nCRITICAL — eBird Alerts section:\n- The EBIRD_DIGEST contains one eBird summary per county, separated by \"---\".\n- Reproduce EVERY county exactly as provided. Do NOT drop, merge, condense, deduplicate, or omit any county. If the input has 10 counties, the output MUST list all 10 counties.\n- Keep each county's species list intact. Do not shorten, summarize, or pick highlights.\n- Preserve each county's heading line exactly, including the \"Received ...\" time. Do not tag eBird items with [New]/[Recurring]/[VIP].\n\nUpcoming Events section (built ONLY from CALENDAR_DIGEST):\n- If CALENDAR_DIGEST is exactly \"CALENDAR DISABLED\", leave out the Upcoming Events section completely: no heading, no text. Output only the Ebird Alerts section.\n- CALENDAR_DIGEST contains one calendar event per entry, separated by \"---\". Include EVERY event; do not drop any.\n- Normalize wording and sort by urgency (today > this week > later)\n- Keep each entry short and action-oriented, preserving any <URL|label> links\n- Compare with previous context: tag recurring items [Recurring], new items [New]\n- Elevate any item involving a VIP contact with [VIP]\n- If CALENDAR_DIGEST has no data, write \"No upcoming events.\"\n\nFormat using Slack mrkdwn (single asterisks for *bold*, underscores for _italics_, <URL|label> for links). No double asterisks, Markdown headings, tables, or code blocks.\n\nOutput format (exact):\n*Upcoming Events*\n<events>\n\n*Ebird Alerts*\n<all counties, verbatim>"
+        }
+      },
+      "id": "4d9fd694-a715-4d44-9f41-435a0ee13ded",
+      "name": "Synthesizer Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        -144,
+        -928
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "YOUR_DIGEST_CHANNEL_ID",
+          "mode": "list",
+          "cachedResultName": "daily-digest"
+        },
+        "text": "={{ $json.output }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "ef12606a-64e5-4594-9a68-0a4d13a789bc",
+      "name": "Send Digest to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.4,
+      "position": [
+        192,
+        -928
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "For n8n Ebird daily digest",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Date": "={{ $('Orchestrator').first().json.config.dateLabel }}",
+            "Digest": "={{ $('Synthesizer Agent').first().json.output }}",
+            "date_iso": "={{ $now.toFormat('yyyy-MM-dd') }}",
+            "slack_ts": "={{ $('Send Digest to Slack').first().json.ts || $('Send Digest to Slack').first().json.message_timestamp || $('Send Digest to Slack').first().json.message?.ts }}",
+            "last_email_received_ms": "={{ $('Filter').isExecuted && $('Filter').all().length ? Math.max(...$('Filter').all().map(i => Number(i.json.internalDate) || new Date(i.json.date).getTime() || 0)) : $('Format History').first().json.hwm }}",
+            "last_email_received": "={{ DateTime.fromMillis($('Filter').isExecuted && $('Filter').all().length ? Math.max(...$('Filter').all().map(i => Number(i.json.internalDate) || new Date(i.json.date).getTime() || 0)) : $('Format History').first().json.hwm).setZone('America/Los_Angeles').toFormat('ccc, LLL d, h:mm a') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Digest",
+              "displayName": "Digest",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "date_iso",
+              "displayName": "date_iso",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "slack_ts",
+              "displayName": "slack_ts",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "last_email_received_ms",
+              "displayName": "last_email_received_ms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "last_email_received",
+              "displayName": "last_email_received",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "fca164bf-0607-464f-a7dd-a36e91207afb",
+      "name": "Save Digest to Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        448,
+        -928
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse Sightings: turn each eBird alert email into one row per sighting,\n// using the detail blocks below the Species Summary (count, location,\n// observer, checklist, comments) so the chat agent can look them up later.\n\nconst runDate = $now.toFormat('yyyy-MM-dd');\nconst HEADER = /^([^-*].*?)\\s+\\((.*)\\)\\s+\\((\\d+|X)\\)(?:\\s+(\\w+))?$/;\nconst rows = [];\n\nfor (const item of $input.all()) {\n  const body = (item.json.text || '').replace(/\\r/g, '');\n  const subject = item.json.subject || item.json.Subject || '';\n  const emailId = item.json.id || '';\n  const emailDate = item.json.date ? new Date(item.json.date).toISOString().slice(0, 10) : '';\n\n  // \"[eBird Alert] Alameda County Rare Bird Alert <daily>\" -> \"Alameda\"\n  const m = subject.match(/\\]\\s*(.+?)\\s+(?:County\\s+)?(?:Rare Bird|Needs) Alert/i);\n  const county = (m ? m[1] : subject).replace(/\\s+County$/i, '').trim();\n\n  // Detail blocks start after the first dashed divider (the summary is above it).\n  const divider = body.search(/\\n-{5,}/);\n  const details = divider !== -1 ? body.slice(divider) : body;\n\n  let cur = null;\n  let lastField = null;\n  let inComment = false;\n  // key = checklist + species, so the same sighting repeated in later alerts updates one row\n  const push = () => {\n    if (!cur) return;\n    const checklistId = (cur.checklist_url.match(/S\\d+/) || [cur.obs_datetime])[0];\n    rows.push({ json: { key: `${checklistId}|${cur.species}`, ...cur } });\n  };\n\n  for (const raw of details.split('\\n')) {\n    const line = raw.trim();\n    const h = line.match(HEADER);\n    const isDivider = /^(-{5,}|\\*{5,})$/.test(line);\n\n    // Inside a quoted comment: keep every line (incl. across blank lines)\n    // until the closing quote. A new header or divider also ends it.\n    if (inComment && !h && !isDivider) {\n      if (line) {\n        cur.comments += ' ' + line.replace(/\"$/, '');\n        if (line.endsWith('\"')) inComment = false;\n      }\n      continue;\n    }\n    inComment = false;\n\n    if (!line || isDivider) { lastField = null; continue; }\n\n    // Species header: \"Black Skimmer (Rynchops niger) (13) CONFIRMED\"\n    if (h) {\n      push();\n      cur = {\n        date_run: runDate, county, species: h[1].trim(), sci_name: h[2].trim(),\n        count: h[3], confirmed: (h[4] || '').toUpperCase() === 'CONFIRMED' ? 'yes' : 'no',\n        obs_date: '', obs_datetime: '', observer: '', location: '', lat: '', lng: '',\n        map_url: '', checklist_url: '', media: '', comments: '', email_date: emailDate, email_id: emailId\n      };\n      lastField = null;\n      continue;\n    }\n    if (!cur) continue;\n\n    const r = line.match(/^-\\s*Reported\\s+(.+?)\\s+by\\s+(.+)$/i);\n    if (r) {\n      cur.obs_datetime = r[1];\n      cur.observer = r[2];\n      // \"Sep 24, 2026 14:02\" -> \"2026-09-24\" for date filtering\n      const d = r[1].match(/^(\\w{3}) (\\d{1,2}), (\\d{4})/);\n      if (d) {\n        const mon = 'JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(d[1]) / 3 + 1;\n        cur.obs_date = `${d[3]}-${String(mon).padStart(2, '0')}-${d[2].padStart(2, '0')}`;\n      }\n      lastField = 'reported'; continue;\n    }\n\n    const mp = line.match(/^-\\s*Map:\\s*(\\S+)/i);\n    if (mp) {\n      cur.map_url = mp[1];\n      const ll = mp[1].match(/(-?\\d+\\.\\d+),\\s*(-?\\d+\\.\\d+)/);\n      if (ll) { cur.lat = ll[1]; cur.lng = ll[2]; }\n      lastField = 'map'; continue;\n    }\n\n    const ck = line.match(/^-\\s*Checklist:\\s*(\\S+)/i);\n    if (ck) { cur.checklist_url = ck[1]; lastField = 'checklist'; continue; }\n\n    // \"- Media: 4 Photos\" (or \"2 Photos, 1 Audio\")\n    const md = line.match(/^-\\s*Media:\\s*(.+)$/i);\n    if (md) { cur.media = md[1].trim(); lastField = 'media'; continue; }\n\n    const cm = line.match(/^-\\s*Comments:\\s*(.*)$/i);\n    if (cm) {\n      const text = cm[1];\n      const closed = text.length > 1 && text.endsWith('\"');\n      cur.comments = text.replace(/^\"/, '').replace(/\"$/, '');\n      inComment = text.startsWith('\"') && !closed;\n      lastField = 'comments'; continue;\n    }\n\n    // First other \"- ...\" line after Reported is the location.\n    if (line.startsWith('-') && lastField === 'reported' && !cur.location) {\n      cur.location = line.replace(/^-\\s*/, ''); lastField = 'location'; continue;\n    }\n  }\n  push();\n}\n\nreturn rows;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1216,
+        -1472
+      ],
+      "id": "d9379a18-bcc8-415a-80bb-2c96db1ce79b",
+      "name": "Parse Sightings"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "For n8n Ebird daily digest",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1368543451,
+          "mode": "list",
+          "cachedResultName": "Sightings",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit#gid=1368543451"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "key"
+          ],
+          "schema": [
+            {
+              "id": "key",
+              "displayName": "key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "date_run",
+              "displayName": "date_run",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "county",
+              "displayName": "county",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "species",
+              "displayName": "species",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "sci_name",
+              "displayName": "sci_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "count",
+              "displayName": "count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "confirmed",
+              "displayName": "confirmed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "obs_date",
+              "displayName": "obs_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "obs_datetime",
+              "displayName": "obs_datetime",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "observer",
+              "displayName": "observer",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "location",
+              "displayName": "location",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "lat",
+              "displayName": "lat",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "lng",
+              "displayName": "lng",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "map_url",
+              "displayName": "map_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "checklist_url",
+              "displayName": "checklist_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "comments",
+              "displayName": "comments",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "email_date",
+              "displayName": "email_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "email_id",
+              "displayName": "email_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "media",
+              "displayName": "media",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -1040,
+        -1472
+      ],
+      "id": "c5cd77d3-f73f-49d9-8885-91b7e00f3688",
+      "name": "Save_sightings"
+    },
+    {
+      "parameters": {
+        "model": "gpt-6-luna",
+        "options": {}
+      },
+      "id": "bb1adec4-bebf-4988-84f6-ac8f9d3a15ed",
+      "name": "Synthesizer",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [
+        -160,
+        -736
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "1d80de29-80d2-4fa4-8835-2361471e553e",
+              "leftValue": "={{ $('Orchestrator').first().json.config.calendarEnabled && $now.hour === 10 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -1712,
+        -880
+      ],
+      "id": "bb89afae-4f10-4182-a7a5-e8d72a0d9997",
+      "name": "Calendar Enabled?"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "For n8n Ebird daily digest",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1368543451,
+          "mode": "list",
+          "cachedResultName": "Sightings",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit#gid=1368543451"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        672,
+        -928
+      ],
+      "id": "c6baa505-83ad-4948-b8fc-4cc3581b27dd",
+      "name": "Read all sightings"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Find Old Rows: count the rows at the top of the Sightings tab whose sighting\n// date is older than the retention window. New rows are added at the bottom,\n// so old rows collect at the top and can be deleted as one block.\n\nconst KEEP_DAYS = 9;   // 8 days for the chat search window + 1 day buffer\nconst cutoff = $now.minus({ days: KEEP_DAYS }).toFormat('yyyy-MM-dd');\n\nlet count = 0;\nfor (const r of $input.all()) {\n  const d = String(r.json.obs_date || '');\n  if (d && d < cutoff) count++;\n  else break;   // stop at the first recent row\n}\n\nif (count === 0) return [];\nreturn [{ json: { count, cutoff } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        -928
+      ],
+      "id": "b06fbaeb-e62d-4e22-a780-ad4e0f5445b0",
+      "name": "Find old Rows"
+    },
+    {
+      "parameters": {
+        "operation": "delete",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "For n8n Ebird daily digest",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1368543451,
+          "mode": "list",
+          "cachedResultName": "Sightings",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit#gid=1368543451"
+        },
+        "numberToDelete": "={{ $json.count }}"
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1120,
+        -928
+      ],
+      "id": "03daf6ef-2772-43a7-a820-913ce48913d7",
+      "name": "Delete rows or columns from sheet"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Orchestrator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Orchestrator": {
+      "main": [
+        [
+          {
+            "node": "Guardrails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardrails": {
+      "main": [
+        [
+          {
+            "node": "Read Digest History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Digest History": {
+      "main": [
+        [
+          {
+            "node": "Format History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format History": {
+      "main": [
+        [
+          {
+            "node": "State Management",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "State Management": {
+      "main": [
+        [
+          {
+            "node": "Fetch eBird alerts",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Calendar Enabled?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch calendar events": {
+      "main": [
+        [
+          {
+            "node": "Calendar Summarizer Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calendar Summarizer Agent": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Calendar Summarizer Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch eBird alerts": {
+      "main": [
+        [
+          {
+            "node": "Filter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter": {
+      "main": [
+        [
+          {
+            "node": "Extract Species Summary",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Parse Sightings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Species Summary": {
+      "main": [
+        [
+          {
+            "node": "Ebird Alerts Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ebird Alerts Summary": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model2": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Ebird Alerts Summary",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Agent Outputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Agent Outputs": {
+      "main": [
+        [
+          {
+            "node": "Synthesizer Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Synthesizer Agent": {
+      "main": [
+        [
+          {
+            "node": "Send Digest to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Digest to Slack": {
+      "main": [
+        [
+          {
+            "node": "Save Digest to Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Sightings": {
+      "main": [
+        [
+          {
+            "node": "Save_sightings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Synthesizer": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Synthesizer Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calendar Enabled?": {
+      "main": [
+        [
+          {
+            "node": "Fetch calendar events",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Digest to Sheet": {
+      "main": [
+        [
+          {
+            "node": "Read all sightings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read all sightings": {
+      "main": [
+        [
+          {
+            "node": "Find old Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find old Rows": {
+      "main": [
+        [
+          {
+            "node": "Delete rows or columns from sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  }
+}

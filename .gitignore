@@ -1,0 +1,9 @@
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local secrets and settings
+.env
+*.local.json
+.claude/settings.local.json

@@ -1,0 +1,294 @@
+{
+  "name": "EBird Chat",
+  "nodes": [
+    {
+      "parameters": {
+        "trigger": [
+          "app_mention"
+        ],
+        "channelId": {
+          "__rl": true,
+          "value": "YOUR_DIGEST_CHANNEL_ID",
+          "mode": "list",
+          "cachedResultName": "daily-digest"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.slackTrigger",
+      "typeVersion": 1,
+      "position": [
+        -464,
+        -80
+      ],
+      "id": "790add59-a4bb-4385-beca-9a3a853a204b",
+      "name": "Slack Trigger"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "For daily digest",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -240,
+        -80
+      ],
+      "id": "4e9014bf-7cb7-4398-b160-564f1eaa8ffd",
+      "name": "Read Digest Log",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Resolve Digest Date: pull the question out of the Slack event and work out\n// which day's digest it refers to (reply in a digest thread -> that day; otherwise latest).\n\nconst ev = $('Slack Trigger').first().json;\nconst e = ev.event ?? ev;\nconst question = String(e.text || '').replace(/<@[A-Z0-9]+>/g, '').trim();\nconst threadTs = String(e.thread_ts || e.ts);\n\n// Strip stray apostrophes/whitespace Sheets may keep on text-formatted numbers\nconst clean = v => String(v ?? '').replace(/^'/, '').trim();\n\nconst log = $input.all().map(i => i.json).filter(r => r.date_iso);\nconst match = log.find(r => clean(r.slack_ts) === clean(e.thread_ts));\nconst newest = log.slice().sort((a, b) => String(a.date_iso).localeCompare(String(b.date_iso))).pop();\nconst digestDate = match?.date_iso || newest?.date_iso || $now.toFormat('yyyy-MM-dd');\n\nreturn [{\n  json: {\n    question,\n    digest_date: String(digestDate),\n    matched_thread: Boolean(match),\n    channel: e.channel,\n    thread_ts: threadTs,\n    session_id: threadTs,\n    debug_newest_saved_ts: newest ? String(newest.slack_ts) : 'none'\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -32,
+        -64
+      ],
+      "id": "c98bded9-5805-4468-ae0c-feb3125636c1",
+      "name": "Resolve Digest Date"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.question }}",
+        "options": {
+          "systemMessage": "=You are an eBird rare-bird assistant in Slack. The user is asking about the daily eBird digest for {{ $json.digest_date }}, which covers rare bird sightings from the 7 days up to that date in Northern California counties.\n\nRules:\n- For any question about sightings, call the search_sightings tool. Never answer sighting details from memory or guesswork.\n- species: the bird name the user mentions (partial is fine, e.g. \"skimmer\"). Leave empty to list all species.\n- county: the county name without the word \"County\" (e.g. \"Santa Cruz\"). Leave empty if not mentioned. If the user asks a follow-up in this thread, reuse the county from earlier messages.\n- If the tool finds no matches, say so and suggest checking the spelling or county.\n- For each sighting give: count, date/time, location, observer, confirmed or not, media (e.g. \"3 Photos\" or none), comments, and the checklist link. Report the full comments verbatim. Do not truncate or summarize this field.\n- Checklist link: take the real URL from the \"checklist\" field of the tool result and write it in Slack link format with the angle brackets, for example <https://ebird.org/checklist/S395908496|View checklist>. Never write the literal text \"URL\".\n- Use earlier messages in this thread for follow-up questions.\n- Be concise. Format in Slack mrkdwn: *bold*, _italics_, <link|label>. No double asterisks, headings, or tables."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        144,
+        -112
+      ],
+      "id": "d06cf6f6-1e72-40b3-be25-2f597320b322",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-6-luna",
+          "mode": "list",
+          "cachedResultName": "gpt-6-luna",
+          "cachedResultUrl": ""
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        64,
+        96
+      ],
+      "id": "cc396cc7-5dcd-4825-bc30-dc14dcedeacf",
+      "name": "OpenAI Chat Model"
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Resolve Digest Date').first().json.session_id }}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        208,
+        144
+      ],
+      "id": "41c4f9c0-9a41-4c28-9cd7-e31bfef1d897",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "description": "Search saved eBird rare-bird sightings. Inputs: species (partial bird name OK, empty = all species) and county (without the word \"County\", empty = all counties). Returns matching sightings with count, date/time, location, observer, confirmed, media, comments and checklist link, or a per-species summary when species is empty.",
+        "workflowId": {
+          "__rl": true,
+          "value": "YOUR_SEARCH_SIGHTINGS_WORKFLOW_ID",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/YOUR_SEARCH_SIGHTINGS_WORKFLOW_ID",
+          "cachedResultName": "Search_Sightings"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "species": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('species', ``, 'string') }}",
+            "county": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('county', ``, 'string') }}",
+            "date": "={{ $('Resolve Digest Date').first().json.digest_date }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "species",
+              "displayName": "species",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "county",
+              "displayName": "county",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "date",
+              "displayName": "date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        352,
+        144
+      ],
+      "id": "99630170-c723-44a6-8cff-ddca8ba56a34",
+      "name": "search_sightings"
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "YOUR_DIGEST_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "={{ $json.output }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false,
+          "thread_ts": {
+            "replyValues": {
+              "thread_ts": "={{ $('Resolve Digest Date').first().json.thread_ts }}"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        512,
+        -112
+      ],
+      "id": "2a35ae4e-d6dc-4e45-95cf-0400efbeec98",
+      "name": "Reply in thread"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Slack Trigger": {
+      "main": [
+        [
+          {
+            "node": "Read Digest Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Digest Log": {
+      "main": [
+        [
+          {
+            "node": "Resolve Digest Date",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Digest Date": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "search_sightings": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Reply in thread",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  }
+}

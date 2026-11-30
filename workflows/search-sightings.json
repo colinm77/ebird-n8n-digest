@@ -1,0 +1,103 @@
+{
+  "name": "Search_Sightings",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "species"
+            },
+            {
+              "name": "county"
+            },
+            {
+              "name": "date"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "58a3f87d-8bb1-4e1e-8bc8-f73b4e540b43",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "For daily digest",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1368543451,
+          "mode": "list",
+          "cachedResultName": "Sightings",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit#gid=1368543451"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        0
+      ],
+      "id": "532d6235-ac50-4a67-96bb-b4d921606149",
+      "name": "Read Sightings",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Filter Sightings: pure JS lookup (no LLM). Case-insensitive partial match\n// on species/county within the 7 days up to the digest date, then return a\n// compact result so the chat agent spends as few tokens as possible.\n\nconst q = $('When Executed by Another Workflow').first().json;\nconst norm = s => String(s ?? '').toLowerCase().replace(/\\s+county$/, '').trim();\nconst species = norm(q.species);\nconst county = norm(q.county);\nconst end = q.date || $now.toFormat('yyyy-MM-dd');\nconst start = DateTime.fromISO(end).minus({ days: 7 }).toISODate();\n\nconst rows = $input.all()\n  .map(i => i.json)\n  .filter(r => r.key)\n  .filter(r => !species || norm(r.species).includes(species))\n  .filter(r => !county || norm(r.county).includes(county))\n  .filter(r => String(r.obs_date) >= start && String(r.obs_date) <= end)\n  .sort((a, b) => (b.obs_date + String(b.obs_datetime).slice(-5))\n    .localeCompare(a.obs_date + String(a.obs_datetime).slice(-5)));\n\nif (rows.length === 0) {\n  return [{ json: { matches: 0, result: `No sightings found (species: ${q.species || 'any'}, county: ${q.county || 'any'}, ${start} to ${end}).` } }];\n}\n\n// Species given -> full detail rows (capped at 10). No species -> one line per species.\nlet result;\nif (species) {\n  result = rows.slice(0, 10).map(r => ({\n    species: r.species, county: r.county, count: r.count, confirmed: r.confirmed,\n    seen: r.obs_datetime, observer: r.observer, location: r.location,\n    checklist: r.checklist_url, media: r.media || 'none',\n    comments: String(r.comments || '')\n  }));\n} else {\n  const bySpecies = {};\n  for (const r of rows) {\n    const k = `${r.county}|${r.species}`;\n    const s = bySpecies[k] ||= { species: r.species, county: r.county, reports: 0, with_media: 0, max_count: 0, last_seen: r.obs_datetime };\n    s.reports++;\n    if (r.media) s.with_media++;\n    s.max_count = Math.max(s.max_count, Number(r.count) || 0);\n  }\n  result = Object.values(bySpecies).slice(0, 40);\n}\n\nreturn [{ json: { matches: rows.length, showing: result.length, date_range: `${start} to ${end}`, result } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "12a6f534-7a4f-4c4a-bd31-18dc1c066d7d",
+      "name": "Filter Sightings"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Read Sightings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Sightings": {
+      "main": [
+        [
+          {
+            "node": "Filter Sightings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  }
+}
