@@ -78,36 +78,15 @@ ol.next > li::marker { font-family: var(--mono); color: var(--accent); }
 
   <section id="summary">
     <h2>Summary</h2>
-    <p class="lede"><strong>Objective.</strong> For a course assignment, I had to design and build a multi-agent orchestration workflow in n8n: specialized AI agents that each handle one data source, run in parallel, and feed a synthesizer agent that produces one prioritized daily digest. I chose two sources: my Google Calendar, and the eBird Rare Bird Alert emails I get for about 10 Northern California counties. I then extended the project past the assignment to solve a real problem of mine: getting the full details of any sighting from my phone while I'm out birding.</p>
+    <p class="lede"><strong>Objective.</strong> I designed and built a multi-agent orchestration system in n8n: specialized AI agents that each handle one data source, run in parallel, and feed a synthesizer agent that produces one prioritized daily digest. I chose two sources: my Google Calendar, and the eBird Rare Bird Alert emails I get for about 10 Northern California counties. I then took it further to solve a real problem of mine: getting the full details of any sighting from my phone while I'm out birding.</p>
     <p><strong>What I accomplished.</strong> I built and run a working system of four n8n workflows that share one Google Sheet:</p>
     <ul>
-      <li><strong>Multi-agent daily digest (the assignment).</strong> An orchestrator, guardrails and state management control two specialized agents, a Calendar agent and an eBird agent, that run in parallel. A synthesizer agent merges their output into one digest with <em>Upcoming Events</em> and <em>Ebird Alerts</em> sections, tags events as new or recurring, and posts it to Slack.</li>
+      <li><strong>Multi-agent daily digest.</strong> An orchestrator, guardrails and state management control two specialized agents, a Calendar agent and an eBird agent, that run in parallel. A synthesizer agent merges their output into one digest with <em>Upcoming Events</em> and <em>Ebird Alerts</em> sections, tags events as new or recurring, and posts it to Slack.</li>
       <li><strong>Sighting memory (extension).</strong> Every individual sighting, about 180 a day, is parsed into a structured record with 19 fields and deduplicated across days.</li>
       <li><strong>Slack chat agent (extension).</strong> It answers questions like "tell me about the Magnolia Warbler in Santa Cruz" with the count, time, location, observer, photos, full comments and a checklist link, and handles follow-ups in the same thread.</li>
       <li><strong>Reliability.</strong> Guardrails stop the run on bad configuration, the digest still posts when one source is empty or switched off, nothing is posted when there is nothing new, and an error workflow alerts me when anything fails.</li>
     </ul>
-    <p>The system has been running live since late September 2026. It covers every required layer of the assignment, plus several stretch goals: delta tracking, a scheduled trigger, a multi-model strategy, and persistent memory with retrieval, using a structured store instead of a vector database.</p>
-  </section>
-
-  <section id="assignment">
-    <h2>How it meets the assignment</h2>
-    <p>The assignment asked for three layers: control, execution and reliability. Here is how I built each required component.</p>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Layer</th><th>Requirement</th><th>How I implemented it</th></tr></thead>
-        <tbody>
-          <tr><td class="layer">Control</td><td class="req">Orchestrator</td><td>One config node that every downstream node reads: enabled sources, user profile, Slack channel and run date</td></tr>
-          <tr><td class="layer">Control</td><td class="req">Guardrails</td><td>Pre-flight checks. Serious misconfiguration, such as an invalid Slack channel ID, stops the run with a clear error before any agent runs; minor issues are logged as warnings without stopping the run</td></tr>
-          <tr><td class="layer">Control</td><td class="req">State management</td><td>Loads the last 7 digests from the sheet, plus a session ID and run timestamp, so the synthesizer can tell new items from recurring ones</td></tr>
-          <tr><td class="layer">Execution</td><td class="req">2–3 specialized agents</td><td>A Calendar agent and an eBird agent, each with its own system prompt, input and output, running in parallel</td></tr>
-          <tr><td class="layer">Execution</td><td class="req">Synthesizer agent</td><td>Merges both outputs, sorts events by urgency, tags them [New] or [Recurring], keeps every county, and writes the Slack digest</td></tr>
-          <tr><td class="layer">Reliability</td><td class="req">Error handling</td><td>An Error Trigger workflow that notifies me with the failed workflow, node and error message</td></tr>
-          <tr><td class="layer">Reliability</td><td class="req">Graceful degradation</td><td>The calendar can be switched off in config, and it only runs on the first run of the day. If one source has nothing, the digest still posts with the other. If neither has anything new, nothing is posted, so the channel never gets an empty message</td></tr>
-        </tbody>
-      </table>
-    </div>
-    <p><strong>Stretch goals I added:</strong> delta tracking ([New] / [Recurring] events, plus a high-water mark so each email is processed only once), a scheduled trigger that runs hourly through the morning, a multi-model strategy (a small model for the calendar agent, a larger one for the eBird agent and synthesizer), and persistent memory with retrieval, which became the sightings store and chat agent.</p>
-    <p><strong>Retries and isolation:</strong> a failed run doesn't move the high-water mark, so the next hourly run picks up the same emails automatically. The remaining gap is isolation: today a calendar error stops the whole run, so next I'd let each source fail on its own and still post the rest.</p>
+    <p>The system has been running live since late September 2026. On top of the core control, execution and reliability layers, it adds delta tracking, a scheduled trigger, a multi-model strategy, and persistent memory with retrieval, using a structured store instead of a vector database.</p>
   </section>
 
   <section id="problem">
@@ -122,7 +101,7 @@ ol.next > li::marker { font-family: var(--mono); color: var(--accent); }
 
   <section id="built">
     <h2>What I built</h2>
-    <p>I built the assignment's multi-agent digest first, then extended it with memory and a conversational interface. It has four parts:</p>
+    <p>I built the multi-agent digest first, then extended it with memory and a conversational interface. It has four parts:</p>
     <div class="table-wrap">
       <table>
         <thead><tr><th>Workflow</th><th>What it does</th><th>How it runs</th></tr></thead>
@@ -149,8 +128,8 @@ ol.next > li::marker { font-family: var(--mono); color: var(--accent); }
             <rect x="24" y="428" width="712" height="192" rx="8"/>
             <rect x="40" y="340" width="150" height="56" rx="8"/>
           </g>
-          <text x="40" y="76" font-weight="600" style="fill:var(--fg)">Daily Digest · the multi-agent assignment</text>
-          <text x="40" y="452" font-weight="600" style="fill:var(--fg)">EBird Chat · my extension, runs on each @mention</text>
+          <text x="40" y="76" font-weight="600" style="fill:var(--fg)">Daily Digest · multi-agent pipeline</text>
+          <text x="40" y="452" font-weight="600" style="fill:var(--fg)">EBird Chat · runs on each @mention</text>
           <g style="fill:none;stroke:var(--line)" stroke-width="1.25">
             <path d="M190 156H202V120H214" marker-end="url(#arch-arrow)"/>
             <path d="M190 156H202V192H214" marker-end="url(#arch-arrow)"/>
@@ -239,6 +218,27 @@ ol.next > li::marker { font-family: var(--mono); color: var(--accent); }
     </div>
   </section>
 
+  <section id="design">
+    <h2>Design: control, execution and reliability</h2>
+    <p>The system is organized in three layers: control, execution and reliability. Here is what each component does.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Layer</th><th>Component</th><th>How I implemented it</th></tr></thead>
+        <tbody>
+          <tr><td class="layer">Control</td><td class="req">Orchestrator</td><td>One config node that every downstream node reads: enabled sources, user profile, Slack channel and run date</td></tr>
+          <tr><td class="layer">Control</td><td class="req">Guardrails</td><td>Pre-flight checks. Serious misconfiguration, such as an invalid Slack channel ID, stops the run with a clear error before any agent runs; minor issues are logged as warnings without stopping the run</td></tr>
+          <tr><td class="layer">Control</td><td class="req">State management</td><td>Loads the last 7 digests from the sheet, plus a session ID and run timestamp, so the synthesizer can tell new items from recurring ones</td></tr>
+          <tr><td class="layer">Execution</td><td class="req">2–3 specialized agents</td><td>A Calendar agent and an eBird agent, each with its own system prompt, input and output, running in parallel</td></tr>
+          <tr><td class="layer">Execution</td><td class="req">Synthesizer agent</td><td>Merges both outputs, sorts events by urgency, tags them [New] or [Recurring], keeps every county, and writes the Slack digest</td></tr>
+          <tr><td class="layer">Reliability</td><td class="req">Error handling</td><td>An Error Trigger workflow that notifies me with the failed workflow, node and error message</td></tr>
+          <tr><td class="layer">Reliability</td><td class="req">Graceful degradation</td><td>The calendar can be switched off in config, and it only runs on the first run of the day. If one source has nothing, the digest still posts with the other. If neither has anything new, nothing is posted, so the channel never gets an empty message</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p><strong>Also built:</strong> delta tracking ([New] / [Recurring] events, plus a high-water mark so each email is processed only once), a scheduled trigger that runs hourly through the morning, a multi-model strategy (a small model for the calendar agent, a larger one for the eBird agent and synthesizer), and persistent memory with retrieval, which became the sightings store and chat agent.</p>
+    <p><strong>Retries and isolation:</strong> a failed run doesn't move the high-water mark, so the next hourly run picks up the same emails automatically. The remaining gap is isolation: today a calendar error stops the whole run, so next I'd let each source fail on its own and still post the rest.</p>
+  </section>
+
   <section id="decisions">
     <h2>Key design decisions</h2>
     <ul>
@@ -270,7 +270,7 @@ ol.next > li::marker { font-family: var(--mono); color: var(--accent); }
 
   <section id="results">
     <h2>Results and what's next</h2>
-    <p><strong>Results.</strong> I now read one Slack digest each morning, plus a short update only if new alerts arrive by early afternoon, instead of about 10 long emails, and I can get the full details of any sighting from my phone in seconds. The sightings store adds about 180 structured records a day and deletes records older than 9 days, so it stays small, and the chat agent answers from those records rather than from the model's memory.</p>
+    <p><strong>Results.</strong> I now read one Slack digest each morning, plus a short update only if new alerts arrive by early afternoon, instead of about 10 long emails, and I can get the full details of any sighting from my phone in seconds. The sightings store adds about 180 structured records a day and deletes records older than 9 days, so it stays small, and the chat agent answers from those records rather than from the model's memory. It began as a project in an agentic AI course and has been running live since September 2026.</p>
     <p><strong>Next steps:</strong></p>
     <ol class="next">
       <li><strong>Voice access.</strong> A simple phone interface to speak a question and hear the answer, for use in the field.</li>
