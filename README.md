@@ -95,7 +95,7 @@ An Error Trigger workflow set as the error workflow of the other three. It posts
 - **Code where it can be deterministic, AI where it adds value.** Parsing, deduplication, date handling and search are plain JavaScript with zero token cost. The models only summarize and write answers.
 - **Grounded answers.** The chat agent must use the search tool, and the workflow, not the model, fixes the date range.
 - **Process each email once.** The high-water mark means hourly runs never repost an alert, and a failed run is picked up by the next one automatically.
-- **Multi-model.** `gpt-4o-mini` for the calendar agent; a larger model for the eBird agent, synthesizer and chat agent.
+- **Cost and model choice.** AI runs only when there is work to do: the eBird agent only when new emails have arrived, the calendar agent once a day, and the synthesizer not at all when nothing is new. The simple calendar summary uses `gpt-4o-mini`. A larger model (`gpt-6-luna`) follows the eBird formatting and summarizing instructions better, so it runs the eBird agent, synthesizer and chat agent. The whole system costs under $0.30 a month in OpenAI usage.
 - **Memory separate from facts.** Chat memory is short and per thread; the sheet is the single source of truth.
 
 ## Data model: `Sightings` tab
