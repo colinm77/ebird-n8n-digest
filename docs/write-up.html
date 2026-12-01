@@ -1,3 +1,4 @@
+<meta charset="utf-8">
 <title>eBird Digest &amp; Chat Agent</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -67,13 +68,27 @@ figcaption { color: var(--muted); font-size: 0.9rem; max-width: 68ch; }
 .callout { background: var(--accent-tint); border-left: 3px solid var(--accent); padding: 14px 18px; border-radius: 0 6px 6px 0; }
 ol.next > li::marker { font-family: var(--mono); color: var(--accent); }
 @media (max-width: 480px) { body { padding-block: 32px 56px; } main { gap: 44px; } }
+
+.crumbs { max-width: 760px; margin: 0 auto 40px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 20px; padding-bottom: 12px; border-bottom: 1px solid var(--rule, var(--line)); font: 14px/1.4 var(--body, system-ui, sans-serif); }
+.crumbs ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.crumbs li + li::before { content: "\203A"; color: var(--muted); margin-right: 8px; }
+.crumbs a { color: var(--accent); text-decoration: none; }
+.crumbs a:hover, .crumbs a:focus-visible { text-decoration: underline; }
+.crumbs [aria-current] { color: var(--muted); }
+.backlink { max-width: 760px; margin: 56px auto 0; padding-top: 16px; border-top: 1px solid var(--rule, var(--line)); font: 14px/1.4 var(--body, system-ui, sans-serif); }
+.backlink a { color: var(--accent); }
+@media print { .crumbs, .backlink { display: none; } }
 </style>
 
+<nav class="crumbs" aria-label="Breadcrumb">
+  <ol><li><a href="https://colinm77.github.io/">&larr; All projects</a></li><li aria-current="page">eBird Digest &amp; Chat Agent</li></ol>
+  <a href="https://github.com/colinm77/ebird-n8n-digest">Code on GitHub &#8599;</a>
+</nav>
 <main>
   <header>
     <p class="eyebrow">Agentic AI project · n8n</p>
     <h1>eBird Digest &amp; Chat Agent</h1>
-    <p class="byline">Colin Mcgregor · November 2026 · <a href="https://github.com/colinm77/ebird-n8n-digest">View the workflows on GitHub</a></p>
+    <p class="byline">Colin Mcgregor · November 2026</p>
   </header>
 
   <section id="summary">
@@ -291,3 +306,5 @@ ol.next > li::marker { font-family: var(--mono); color: var(--accent); }
     </ul>
   </section>
 </main>
+<p class="backlink"><a href="https://colinm77.github.io/">&larr; Back to all projects</a></p>
+
